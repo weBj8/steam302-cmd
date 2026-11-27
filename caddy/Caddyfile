@@ -3,8 +3,7 @@
 	auto_https off
 }
 
-(steam_proxy) {
-	bind {$STEAM302_LISTEN_IP:127.0.0.1}
+(steam_proxy_direct) {
 	reverse_proxy https://steamcdn-a.akamaihd.net.edgesuite.net:443 {
 		dynamic multi {
 			a {
@@ -39,6 +38,7 @@
 		fail_duration 30s
 		max_fails 2
 		transport http {
+			network_proxy none
 			tls
 			tls_server_name {$STEAM302_UPSTREAM_SNI:steamcdn-a.akamaihd.net}
 			dial_timeout 3s
@@ -47,9 +47,38 @@
 	}
 }
 
+(steam_proxy_upstream) {
+	reverse_proxy https://steamcommunity-a.akamaihd.net.edgesuite.net:443 https://steamstore-a.akamaihd.net.edgesuite.net:443 https://steamuserimages-a.akamaihd.net.edgesuite.net:443 https://steamcdn-a.akamaihd.net.edgesuite.net:443 {
+		header_up Host {host}
+		lb_policy random_choose 2
+		lb_try_duration 6s
+		lb_try_interval 200ms
+		fail_duration 30s
+		max_fails 2
+		transport http {
+			network_proxy url "{$STEAM302_UPSTREAM_PROXY}"
+			tls
+			tls_server_name {$STEAM302_UPSTREAM_SNI:steamcdn-a.akamaihd.net}
+			dial_timeout 5s
+			keepalive 60s
+		}
+	}
+}
+
 https://:443 {
+	bind {$STEAM302_LISTEN_IP:127.0.0.1}
 	tls /etc/steam302/certs/steam302.crt /etc/steam302/certs/steam302.key
-	import steam_proxy
+
+	# Workshop / UGC / static CDN downloads stay direct to avoid upstream proxy bandwidth
+	@cdn host images.steamusercontent.com *.steamusercontent.com steamuserimages-a.akamaihd.net steamcdn-a.akamaihd.net media.steampowered.com *.akamai.steamstatic.com
+	handle @cdn {
+		import steam_proxy_direct
+	}
+
+	# Steam API / server / community traffic uses upstream proxy when configured
+	handle {
+		import {$STEAM302_PROXY_SNIPPET:steam_proxy_direct}
+	}
 }
 
 # SteamCMD bootstrap/self-update fetches manifests over plain HTTP on CDN hosts;
@@ -57,7 +86,8 @@ https://:443 {
 http://steamcdn-a.akamaihd.net:80,
 http://media.steampowered.com:80,
 http://cdn.akamai.steamstatic.com:80 {
-	import steam_proxy
+	bind {$STEAM302_LISTEN_IP:127.0.0.1}
+	import steam_proxy_direct
 }
 
 http://:80 {

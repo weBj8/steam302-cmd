@@ -52,6 +52,7 @@ docker run -d --name gmod \
 | `STEAM302_EXTRA_DOMAINS` | *(empty)* | Extra space/comma-separated Akamai Steam domains to proxy |
 | `PUID` / `PGID` | `1000` / `1000` | UID/GID for the unprivileged `steam` runtime user |
 | `RUN_AS_ROOT` | `false` | Keep running command as `root` instead of dropping to `steam` |
+| `HTTP_PROXY` / `HTTPS_PROXY` *(or lowercase)* | *(empty)* | Optional upstream forward proxy (`http://`, `https://`, `socks5://`, `socks5h://`) used **after** Caddy with Akamai SNI fronting for Steam API/community traffic. Workshop/CDN hosts (`steamcdn-a.akamaihd.net`, `*.steamusercontent.com`, `*.steamcontent.com`, `*.akamai.steamstatic.com`, CN CDNs) stay direct, and Steam302 + CDN domains are added to `NO_PROXY`/`no_proxy` so container apps hit Caddy first while non-Steam traffic keeps using the proxy. |
 
 ## Local Smoke Test & Troubleshooting
 

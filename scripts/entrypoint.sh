@@ -148,7 +148,7 @@ probe_single_cdn() {
   while IFS= read -r ip; do
     [[ -z "$ip" ]] && continue
     local t
-    if t="$(curl -s -o /dev/null --connect-timeout 1 --max-time 2 -w '%{time_connect}' "http://${ip}/" 2>/dev/null)"; then
+    if t="$(curl -s --noproxy '*' -o /dev/null --connect-timeout 1 --max-time 2 -w '%{time_connect}' "http://${ip}/" 2>/dev/null)"; then
       local ms
       ms="$(awk -v s="$t" 'BEGIN { printf "%d", s * 1000 }')"
       if (( ms >= 0 && ms < best_ms )); then
@@ -169,7 +169,7 @@ should_probe_cn_cdn() {
     false|0|no) return 1 ;;
     auto)
       local t ms
-      if t="$(curl -s -o /dev/null --connect-timeout 1 --max-time 1 -w '%{time_connect}' "http://223.5.5.5/" 2>/dev/null)"; then
+      if t="$(curl -s --noproxy '*' -o /dev/null --connect-timeout 1 --max-time 1 -w '%{time_connect}' "http://223.5.5.5/" 2>/dev/null)"; then
         ms="$(awk -v s="$t" 'BEGIN { printf "%d", s * 1000 }')"
         (( ms > 0 && ms < 100 )) && return 0
       fi
@@ -225,7 +225,60 @@ update_hosts() {
   printf '%s\n%s\n' "$base_hosts" "$block" > /etc/hosts
 }
 
+resolve_upstream_proxy() {
+  local np="${no_proxy:-${NO_PROXY:-}}"
+  np="${np#"${np%%[![:space:]]*}"}"
+  np="${np%"${np##*[![:space:]]}"}"
+  if [[ "$np" == "*" ]]; then
+    return 0
+  fi
+
+  local candidate raw=""
+  for candidate in "${https_proxy:-}" "${HTTPS_PROXY:-}" "${http_proxy:-}" "${HTTP_PROXY:-}"; do
+    candidate="${candidate#"${candidate%%[![:space:]]*}"}"
+    candidate="${candidate%"${candidate##*[![:space:]]}"}"
+    if [[ -n "$candidate" ]]; then
+      raw="$candidate"
+      break
+    fi
+  done
+
+  if [[ -n "$raw" && "$raw" != *"://"* ]]; then
+    raw="http://${raw}"
+  fi
+  printf '%s' "$raw"
+}
+
+redact_proxy_url() {
+  printf '%s' "$1" | sed -E 's#(://)[^/@]+@#\1***@#'
+}
+
+append_no_proxy() {
+  local existing="${no_proxy:-}"
+  if [[ -n "${NO_PROXY:-}" ]]; then
+    existing="${existing:+${existing},}${NO_PROXY}"
+  fi
+
+  local joined
+  joined="$(
+    {
+      printf '%s\n' "$existing" | tr ',' '\n'
+      printf '%s\n' "127.0.0.1" "localhost" "$STEAM302_LISTEN_IP" \
+        ".steamusercontent.com" "steamusercontent.com" \
+        ".steamcontent.com" "steamcontent.com" \
+        ".akamai.steamstatic.com"
+      printf '%s\n' "${CN_CDN_DOMAINS[@]}"
+      build_domain_list
+    } | awk '{ gsub(/^[[:space:]]+|[[:space:]]+$/, "") } NF && !seen[$0]++' | paste -sd, -
+  )"
+
+  export no_proxy="$joined"
+  export NO_PROXY="$joined"
+}
+
 start_maintenance_loop() {
+  local caddy_snippet="$1"
+  local upstream_proxy="$2"
   (
     local ticks=0
     while sleep 1800; do
@@ -238,7 +291,9 @@ start_maintenance_loop() {
       if (( ticks % 24 == 0 )); then
         if ensure_certs && (( CERT_RENEWED == 1 )); then
           log "Reloading Caddy with renewed certificate..."
-          caddy reload --config /etc/steam302/Caddyfile --adapter caddyfile --address "unix/${STEAM302_CADDY_SOCK}" >/dev/null 2>&1 || true
+          STEAM302_PROXY_SNIPPET="$caddy_snippet" \
+          STEAM302_UPSTREAM_PROXY="$upstream_proxy" \
+            caddy reload --config /etc/steam302/Caddyfile --adapter caddyfile --address "unix/${STEAM302_CADDY_SOCK}" >/dev/null 2>&1 || true
         fi
       fi
     done
@@ -250,8 +305,17 @@ start_steam302() {
   ensure_certs
   update_hosts
 
+  local upstream_proxy
+  upstream_proxy="$(resolve_upstream_proxy)"
+  local caddy_snippet="steam_proxy_direct"
+  if [[ -n "$upstream_proxy" ]]; then
+    caddy_snippet="steam_proxy_upstream"
+  fi
+
   rm -f "$STEAM302_CADDY_SOCK"
-  caddy run --config /etc/steam302/Caddyfile --adapter caddyfile >/var/log/steam302-caddy.log 2>&1 &
+  STEAM302_PROXY_SNIPPET="$caddy_snippet" \
+  STEAM302_UPSTREAM_PROXY="$upstream_proxy" \
+    caddy run --config /etc/steam302/Caddyfile --adapter caddyfile >/var/log/steam302-caddy.log 2>&1 &
   local caddy_pid=$!
 
   local ready=0
@@ -274,8 +338,15 @@ start_steam302() {
     exit 1
   fi
 
-  start_maintenance_loop
-  log "Reverse proxy ready on ${STEAM302_LISTEN_IP}:443 (SNI fronting + dynamic Akamai pools active)"
+  start_maintenance_loop "$caddy_snippet" "$upstream_proxy"
+
+  if [[ -n "$upstream_proxy" ]]; then
+    # Keep http(s)_proxy for non-Steam traffic while forcing Steam302 domains through Caddy first
+    append_no_proxy
+    log "Reverse proxy ready on ${STEAM302_LISTEN_IP}:443 (SNI fronting via upstream proxy $(redact_proxy_url "$upstream_proxy"))"
+  else
+    log "Reverse proxy ready on ${STEAM302_LISTEN_IP}:443 (SNI fronting + dynamic Akamai pools active)"
+  fi
 }
 
 ensure_steam_sdk() {
