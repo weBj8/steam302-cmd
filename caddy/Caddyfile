@@ -1,0 +1,70 @@
+{
+	admin unix//run/steam302-caddy.sock
+	auto_https off
+}
+
+(steam_proxy) {
+	bind {$STEAM302_LISTEN_IP:127.0.0.1}
+	reverse_proxy https://steamcdn-a.akamaihd.net.edgesuite.net:443 {
+		dynamic multi {
+			a {
+				name steamcommunity-a.akamaihd.net.edgesuite.net
+				port 443
+				refresh 5m
+				resolvers {$STEAM302_DNS_RESOLVERS:223.5.5.5 119.29.29.29 1.1.1.1}
+				versions {$STEAM302_IP_VERSIONS:ipv4}
+			}
+			a {
+				name steamstore-a.akamaihd.net.edgesuite.net
+				port 443
+				refresh 5m
+				resolvers {$STEAM302_DNS_RESOLVERS:223.5.5.5 119.29.29.29 1.1.1.1}
+				versions {$STEAM302_IP_VERSIONS:ipv4}
+			}
+			a {
+				name steamuserimages-a.akamaihd.net.edgesuite.net
+				port 443
+				refresh 5m
+				resolvers {$STEAM302_DNS_RESOLVERS:223.5.5.5 119.29.29.29 1.1.1.1}
+				versions {$STEAM302_IP_VERSIONS:ipv4}
+			}
+			a {
+				name steamcdn-a.akamaihd.net.edgesuite.net
+				port 443
+				refresh 5m
+				resolvers {$STEAM302_DNS_RESOLVERS:223.5.5.5 119.29.29.29 1.1.1.1}
+				versions {$STEAM302_IP_VERSIONS:ipv4}
+			}
+		}
+		header_up Host {host}
+		lb_policy random_choose 2
+		lb_try_duration 6s
+		lb_try_interval 200ms
+		fail_duration 30s
+		max_fails 2
+		transport http {
+			tls
+			tls_server_name {$STEAM302_UPSTREAM_SNI:steamcdn-a.akamaihd.net}
+			dial_timeout 3s
+			keepalive 60s
+		}
+	}
+}
+
+https://:443 {
+	tls /etc/steam302/certs/steam302.crt /etc/steam302/certs/steam302.key
+	import steam_proxy
+}
+
+# SteamCMD bootstrap/self-update fetches manifests over plain HTTP on CDN hosts;
+# proxy directly to upstream HTTPS to prevent ISP HTTP cache hijacking.
+http://steamcdn-a.akamaihd.net:80,
+http://media.steampowered.com:80,
+http://cdn.akamai.steamstatic.com:80 {
+	import steam_proxy
+}
+
+http://:80 {
+	bind {$STEAM302_LISTEN_IP:127.0.0.1}
+	redir https://{host}{uri} 308
+}

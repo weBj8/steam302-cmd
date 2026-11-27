@@ -1,0 +1,95 @@
+name: Build and Publish Steam302-CMD Image
+
+on:
+  schedule:
+    # Run at 03:00 UTC on the 1st of every month for fresh OS, Caddy, and SteamCMD updates
+    - cron: '0 3 1 * *'
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Generate build metadata timestamps
+        id: build_vars
+        run: |
+          echo "cachebust=$(date -u +%Y%m%d%H%M%S)" >> "$GITHUB_OUTPUT"
+          echo "year_month=$(date -u +%Y.%m)" >> "$GITHUB_OUTPUT"
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository }}
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.event_name == 'schedule' }}
+            type=raw,value=${{ steps.build_vars.outputs.year_month }},enable=${{ github.event_name != 'pull_request' }}
+            type=semver,pattern={{version}}
+            type=sha,prefix=sha-
+      - name: Build image for verification
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          pull: true
+          load: true
+          no-cache: ${{ github.event_name == 'schedule' }}
+          build-args: |
+            CACHEBUST=${{ steps.build_vars.outputs.cachebust }}
+          tags: steam302-cmd:verify
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke-test Steam302 reverse proxy and SteamCMD login
+        run: |
+          docker run --rm steam302-cmd:verify bash -ec '
+            /usr/local/bin/healthcheck.sh
+            curl -fsS --max-time 10 https://steamcommunity.com/ >/dev/null
+            curl -fsS --max-time 10 "https://api.steampowered.com/ISteamDirectory/GetCMListForConnect/v1/?cellid=0&maxcount=2" | grep -q "serverlist"
+            steamcmd +login anonymous +app_info_print 4020 +quit | grep -q "Garry"
+          '
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push verified image to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          build-args: |
+            CACHEBUST=${{ steps.build_vars.outputs.cachebust }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
