@@ -3,7 +3,7 @@ set -euo pipefail
 
 STEAM302_ENABLE="${STEAM302_ENABLE:-true}"
 STEAM302_LISTEN_IP="${STEAM302_LISTEN_IP:-127.0.0.1}"
-STEAM302_PROBE_CN_CDN="${STEAM302_PROBE_CN_CDN:-true}"
+STEAM302_PROBE_CN_CDN="${STEAM302_PROBE_CN_CDN:-auto}"
 STEAM302_CERT_DIR="/etc/steam302/certs"
 STEAM302_CADDY_SOCK="/run/steam302-caddy.sock"
 
@@ -163,12 +163,36 @@ probe_single_cdn() {
   fi
 }
 
+should_probe_cn_cdn() {
+  case "$STEAM302_PROBE_CN_CDN" in
+    true|1|yes) return 0 ;;
+    false|0|no) return 1 ;;
+    auto)
+      local t ms
+      if t="$(curl -s -o /dev/null --connect-timeout 1 --max-time 1 -w '%{time_connect}' "http://223.5.5.5/" 2>/dev/null)"; then
+        ms="$(awk -v s="$t" 'BEGIN { printf "%d", s * 1000 }')"
+        (( ms > 0 && ms < 100 )) && return 0
+      fi
+      return 1
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+ensure_working_dns() {
+  # If system DNS fails to resolve unblocked Akamai CNAMEs (e.g. broken campus DNS), append public resolvers
+  if ! getent ahostsv4 steamcommunity-a.akamaihd.net.edgesuite.net >/dev/null 2>&1; then
+    log "System DNS failed to resolve Akamai edge; adding fallback public DNS resolvers..."
+    printf '\nnameserver 223.5.5.5\nnameserver 119.29.29.29\nnameserver 1.1.1.1\n' >> /etc/resolv.conf || true
+  fi
+}
+
 update_hosts() {
   local tmp_dir
   tmp_dir="$(mktemp -d)"
   local cdn_entries=""
 
-  if [[ "$STEAM302_PROBE_CN_CDN" == "true" ]]; then
+  if should_probe_cn_cdn; then
     local idx=0
     for d in "${CN_CDN_DOMAINS[@]}"; do
       probe_single_cdn "$d" "${tmp_dir}/${idx}.txt" &
@@ -206,8 +230,8 @@ start_maintenance_loop() {
     local ticks=0
     while sleep 1800; do
       ticks=$((ticks + 1))
-      # Refresh domestic Steam download CDN IPs every 30 minutes
-      if [[ "$STEAM302_PROBE_CN_CDN" == "true" ]]; then
+      # Refresh domestic Steam download CDN IPs every 30 minutes when active
+      if should_probe_cn_cdn; then
         update_hosts || true
       fi
       # Check certificate renewal every 12 hours (24 * 30m)
@@ -222,6 +246,7 @@ start_maintenance_loop() {
 }
 
 start_steam302() {
+  ensure_working_dns
   ensure_certs
   update_hosts
 

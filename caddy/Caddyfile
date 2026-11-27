@@ -11,28 +11,24 @@
 				name steamcommunity-a.akamaihd.net.edgesuite.net
 				port 443
 				refresh 5m
-				resolvers {$STEAM302_DNS_RESOLVERS:223.5.5.5 119.29.29.29 1.1.1.1}
 				versions {$STEAM302_IP_VERSIONS:ipv4}
 			}
 			a {
 				name steamstore-a.akamaihd.net.edgesuite.net
 				port 443
 				refresh 5m
-				resolvers {$STEAM302_DNS_RESOLVERS:223.5.5.5 119.29.29.29 1.1.1.1}
 				versions {$STEAM302_IP_VERSIONS:ipv4}
 			}
 			a {
 				name steamuserimages-a.akamaihd.net.edgesuite.net
 				port 443
 				refresh 5m
-				resolvers {$STEAM302_DNS_RESOLVERS:223.5.5.5 119.29.29.29 1.1.1.1}
 				versions {$STEAM302_IP_VERSIONS:ipv4}
 			}
 			a {
 				name steamcdn-a.akamaihd.net.edgesuite.net
 				port 443
 				refresh 5m
-				resolvers {$STEAM302_DNS_RESOLVERS:223.5.5.5 119.29.29.29 1.1.1.1}
 				versions {$STEAM302_IP_VERSIONS:ipv4}
 			}
 		}
