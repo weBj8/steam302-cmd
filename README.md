@@ -52,3 +52,11 @@ docker run -d --name gmod \
 | `STEAM302_EXTRA_DOMAINS` | *(empty)* | Extra space/comma-separated Akamai Steam domains to proxy |
 | `PUID` / `PGID` | `1000` / `1000` | UID/GID for the unprivileged `steam` runtime user |
 | `RUN_AS_ROOT` | `false` | Keep running command as `root` instead of dropping to `steam` |
+
+## Local Smoke Test & Troubleshooting
+
+```bash
+./scripts/smoke-test.sh
+```
+
+> **Note for Docker Engine 29.4.2 (`CreateBoundSocket: failed to create socket, error (38)`)**: Docker 29.4.2 briefly blocked 32-bit `socketcall` in its default seccomp profile (`moby/moby#52506`). Upgrade Docker Engine or pass `--security-opt seccomp=unconfined` to `docker run`.
