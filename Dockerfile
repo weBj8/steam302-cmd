@@ -69,7 +69,7 @@ RUN mkdir -p /opt/steamcmd \
     | tar -xzf - -C /opt/steamcmd \
  && chown -R steam:steam /opt/steamcmd \
  && gosu steam /opt/steamcmd/steamcmd.sh +quit \
- && printf '#!/usr/bin/env bash\nexec /opt/steamcmd/steamcmd.sh "$@"\n' > /usr/local/bin/steamcmd \
+ && printf '#!/usr/bin/env bash\nif [[ -S /run/steam302-caddy.sock ]]; then\n  unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY\nfi\nexec /opt/steamcmd/steamcmd.sh "$@"\n' > /usr/local/bin/steamcmd \
  && chmod +x /usr/local/bin/steamcmd \
  && ln -s /opt/steamcmd /home/steam/steamcmd \
  && mkdir -p /home/steam/.steam/sdk32 /home/steam/.steam/sdk64 /root/.steam/sdk32 /root/.steam/sdk64 \

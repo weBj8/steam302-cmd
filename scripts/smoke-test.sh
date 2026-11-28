@@ -99,15 +99,19 @@ try:
             "docker", "run", "--rm",
             "--add-host=host.docker.internal:host-gateway",
             "-e", "STEAM302_PROBE_CN_CDN=false",
+            "-e", f"http_proxy=http://host.docker.internal:{port}",
             "-e", f"https_proxy=http://host.docker.internal:{port}",
             image, "bash", "-ec",
             'echo "$no_proxy" | grep -q "api.steampowered.com" && '
             'echo "$no_proxy" | grep -q "steamcontent.com" && '
+            'echo "$no_proxy" | grep -q "steampipe.akamaized.net" && '
+            'echo "$no_proxy" | grep -q "steamserver.net" && '
             '/usr/local/bin/healthcheck.sh && '
             'curl -fsS --max-time 10 "https://api.steampowered.com/ISteamWebAPIUtil/GetServerInfo/v1/" | grep -q "servertime" && '
-            'curl -fsS --max-time 10 -o /dev/null -w "%{http_code}" "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz" --range 0-0 | grep -qE "^(200|206)$"',
+            'curl -fsS --max-time 10 -o /dev/null -w "%{http_code}" "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz" --range 0-0 | grep -qE "^(200|206)$" && '
+            'steamcmd +login anonymous +workshop_download_item 4000 160250458 +quit | grep -q "Success. Downloaded item 160250458"',
         ],
-        capture_output=True, text=True, timeout=30,
+        capture_output=True, text=True, timeout=60,
     )
     if res.returncode != 0:
         sys.stderr.write(res.stdout + res.stderr)

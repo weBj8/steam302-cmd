@@ -234,7 +234,7 @@ resolve_upstream_proxy() {
   fi
 
   local candidate raw=""
-  for candidate in "${https_proxy:-}" "${HTTPS_PROXY:-}" "${http_proxy:-}" "${HTTP_PROXY:-}"; do
+  for candidate in "${https_proxy:-}" "${HTTPS_PROXY:-}" "${http_proxy:-}" "${HTTP_PROXY:-}" "${all_proxy:-}" "${ALL_PROXY:-}"; do
     candidate="${candidate#"${candidate%%[![:space:]]*}"}"
     candidate="${candidate%"${candidate##*[![:space:]]}"}"
     if [[ -n "$candidate" ]]; then
@@ -266,7 +266,15 @@ append_no_proxy() {
       printf '%s\n' "127.0.0.1" "localhost" "$STEAM302_LISTEN_IP" \
         ".steamusercontent.com" "steamusercontent.com" \
         ".steamcontent.com" "steamcontent.com" \
-        ".akamai.steamstatic.com"
+        ".steamstatic.com" "steamstatic.com" \
+        ".steampipe.akamaized.net" "steampipe.akamaized.net" \
+        ".cs.steampowered.com" ".cdn.steampowered.com" \
+        ".steamserver.net" "steamserver.net" \
+        "steamconnecttest.com" \
+        ".steamchina.com" \
+        ".clngaa.com" ".eccdnx.com" ".pphimalayanrt.com" \
+        ".manlaxy.com" ".smogfly.com" \
+        ".pinyuncloud.com" ".bscstorage.net" ".ksyna.com"
       printf '%s\n' "${CN_CDN_DOMAINS[@]}"
       build_domain_list
     } | awk '{ gsub(/^[[:space:]]+|[[:space:]]+$/, "") } NF && !seen[$0]++' | paste -sd, -

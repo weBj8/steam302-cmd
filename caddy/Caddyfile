@@ -70,7 +70,7 @@ https://:443 {
 	tls /etc/steam302/certs/steam302.crt /etc/steam302/certs/steam302.key
 
 	# Workshop / UGC / static CDN downloads stay direct to avoid upstream proxy bandwidth
-	@cdn host images.steamusercontent.com *.steamusercontent.com steamuserimages-a.akamaihd.net steamcdn-a.akamaihd.net media.steampowered.com *.akamai.steamstatic.com
+	@cdn host images.steamusercontent.com *.steamusercontent.com steamuserimages-a.akamaihd.net steamcdn-a.akamaihd.net media.steampowered.com *.steamstatic.com
 	handle @cdn {
 		import steam_proxy_direct
 	}

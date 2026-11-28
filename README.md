@@ -41,58 +41,24 @@ docker run -d --name gmod \
   '
 ```
 
-### 3. Run Standalone Caddy-Only 302 Proxy (Forward + Reverse)
-
-Use the lightweight `:caddy` image (`Dockerfile.caddy`, built with `caddyserver/forwardproxy` on `caddy:2-alpine`) to host the Steamcommunity 302 proxy as an `HTTP_PROXY`/`HTTPS_PROXY` upstream for the full image (or as a standalone `:80`/`:443` reverse proxy):
-
-```bash
-docker run -d --name steam302-caddy \
-  -p 8080:8080 \
-  -p 80:80 \
-  -p 443:443 \
-  -v ./certs:/etc/steam302/certs \
-  ghcr.io/webj8/steam302-cmd:caddy
-```
-
-Or start it with the included sample Compose file (`docker compose -f docker-compose.caddy.yml up -d`).
-
-Point the full `steam302-cmd:latest` image at it via `http_proxy`/`https_proxy`:
-
-```bash
-docker run --rm \
-  --add-host=host.docker.internal:host-gateway \
-  -e http_proxy=http://host.docker.internal:8080 \
-  -e https_proxy=http://host.docker.internal:8080 \
-  ghcr.io/webj8/steam302-cmd:latest +login anonymous +quit
-```
-
-- **With `STEAM302_ENABLE=true` (default on `:latest`)**: the full image's local Caddy tunnels Steam API/community traffic through `:8080` (`CONNECT *.akamaihd.net.edgesuite.net:443` with SNI fronting) without needing CA cert sharing, while bulk CDN/Workshop downloads stay direct.
-- **With `STEAM302_ENABLE=false` (or any generic `HTTP_PROXY`/`HTTPS_PROXY` client)**: `:8080` intercepts Steam domains via `/etc/hosts` and routes them through `:caddy`'s own 302 SNI-fronting reverse proxy (`:443`/`:80`). Trust `./certs/ca.crt` on the client (or set `STEAM302_PROXY_302_INTERCEPT=false` for transparent passthrough on unblocked hosts).
-- **Authentication**: set both `STEAM302_PROXY_USER` and `STEAM302_PROXY_PASS` when exposing `:8080` outside a private network (`http://user:pass@host:8080`).
-- **Custom TLS certs**: mount `steam302.crt` and `steam302.key` (without `ca.key`) into `/etc/steam302/certs` (read-only `:ro` mounts are supported).
-
 ## Configuration (Environment Variables)
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `STEAM302_ENABLE` | `true` | Enable local Steam302 reverse proxy and `/etc/hosts` routing (`:latest` only) |
-| `STEAM302_LISTEN_IP` | `127.0.0.1` (`0.0.0.0` in `:caddy`) | IP to bind (`127.0.0.2` if using `--network host` with `:443` occupied) |
-| `STEAM302_PROXY_PORT` | `8080` | Forward proxy (`HTTP_PROXY`/`HTTPS_PROXY`) listen port (`:caddy` only) |
-| `STEAM302_PROXY_302_INTERCEPT` | `true` | Route Steam domains hitting the `:caddy` forward proxy through its local 302 reverse proxy (`:caddy` only) |
-| `STEAM302_PROXY_USER` / `STEAM302_PROXY_PASS` | *(empty)* | Optional Basic auth credentials for the `:caddy` forward proxy (set both together) |
-| `STEAM302_PROBE_CN_CDN` | `auto` | `auto` (enabled when `<100ms` to `223.5.5.5`), `true`, or `false` — probes live IPs for domestic Steam CDNs every 30m (`:latest` only) |
+| `STEAM302_ENABLE` | `true` | Enable local Steam302 reverse proxy and `/etc/hosts` routing |
+| `STEAM302_LISTEN_IP` | `127.0.0.1` | Loopback IP to bind (`127.0.0.2` if using `--network host` with `:443` occupied) |
+| `STEAM302_PROBE_CN_CDN` | `auto` | `auto` (enabled when `<100ms` to `223.5.5.5`), `true`, or `false` — probes live IPs for domestic Steam CDNs every 30m |
 | `STEAM302_UPSTREAM_SNI` | `steamcdn-a.akamaihd.net` | Unblocked Akamai SNI used for upstream TLS connections |
-| `STEAM302_EXTRA_DOMAINS` | *(empty)* | Extra space/comma-separated Akamai Steam domains to include in SAN cert, `/etc/hosts`, and forward-proxy 302 ACL |
+| `STEAM302_EXTRA_DOMAINS` | *(empty)* | Extra space/comma-separated Akamai Steam domains to proxy |
 | `STEAM302_IP_VERSIONS` | `ipv4` | IP versions resolved for Akamai edge pools (`ipv4`, `ipv6`, or `ipv4 ipv6`) |
-| `PUID` / `PGID` | `1000` / `1000` | UID/GID for the unprivileged `steam` runtime user (`:latest` only) |
-| `RUN_AS_ROOT` | `false` | Keep running command as `root` instead of dropping to `steam` (`:latest` only) |
-| `HTTP_PROXY` / `HTTPS_PROXY` *(or lowercase)* | *(empty)* | Optional upstream forward proxy (`http://`, `https://`, `socks5://`, `socks5h://`) used **after** Caddy with Akamai SNI fronting for Steam API/community traffic. Workshop/CDN hosts (`steamcdn-a.akamaihd.net`, `*.steamusercontent.com`, `*.steamcontent.com`, `*.akamai.steamstatic.com`, CN CDNs) stay direct, and Steam302 + CDN domains are added to `NO_PROXY`/`no_proxy` in `:latest` so container apps hit Caddy first while non-Steam traffic keeps using the proxy. |
+| `PUID` / `PGID` | `1000` / `1000` | UID/GID for the unprivileged `steam` runtime user |
+| `RUN_AS_ROOT` | `false` | Keep running command as `root` instead of dropping to `steam` |
+| `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` *(or lowercase)* | *(empty)* | Optional upstream forward proxy (`http://`, `https://`, `socks5://`, `socks5h://`) used **after** Caddy with Akamai SNI fronting for Steam API/community traffic. `steamcmd` itself runs without proxy env vars when Caddy is active, and SteamPipe/Workshop/CDN/CM hosts (`*.steamcontent.com`, `*.steamusercontent.com`, `*.steamstatic.com`, `steampipe.akamaized.net`, `*.steamserver.net`, CN CDNs) are added to `NO_PROXY`/`no_proxy` so bulk downloads stay direct while non-Steam traffic keeps using the proxy. |
 
 ## Local Smoke Test & Troubleshooting
 
 ```bash
 ./scripts/smoke-test.sh
-./scripts/smoke-test-caddy.sh
 ```
 
 > **Note for Docker Engine 29.4.2 (`CreateBoundSocket: failed to create socket, error (38)`)**: Docker 29.4.2 briefly blocked 32-bit `socketcall` in its default seccomp profile (`moby/moby#52506`). Upgrade Docker Engine or pass `--security-opt seccomp=unconfined` to `docker run`.
