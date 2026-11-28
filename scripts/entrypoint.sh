@@ -269,12 +269,11 @@ append_no_proxy() {
         ".steamstatic.com" "steamstatic.com" \
         ".steampipe.akamaized.net" "steampipe.akamaized.net" \
         ".cs.steampowered.com" ".cdn.steampowered.com" \
-        ".steamserver.net" "steamserver.net" \
         "steamconnecttest.com" \
         ".steamchina.com" \
         ".clngaa.com" ".eccdnx.com" ".pphimalayanrt.com" \
         ".manlaxy.com" ".smogfly.com" \
-        ".pinyuncloud.com" ".bscstorage.net" ".ksyna.com"
+        ".pinyuncloud.com" ".bscstorage.net" ".ksyna.com" ".baishancdnx.cn"
       printf '%s\n' "${CN_CDN_DOMAINS[@]}"
       build_domain_list
     } | awk '{ gsub(/^[[:space:]]+|[[:space:]]+$/, "") } NF && !seen[$0]++' | paste -sd, -
@@ -349,7 +348,11 @@ start_steam302() {
   start_maintenance_loop "$caddy_snippet" "$upstream_proxy"
 
   if [[ -n "$upstream_proxy" ]]; then
-    # Keep http(s)_proxy for non-Steam traffic while forcing Steam302 domains through Caddy first
+    # Keep https_proxy for Steam CM (*.steamserver.net -> proxy Public IP) and HTTPS traffic;
+    # unset http_proxy/all_proxy so plain-HTTP SteamPipe/Workshop CDN 302 redirects stay direct.
+    unset http_proxy HTTP_PROXY all_proxy ALL_PROXY
+    export https_proxy="$upstream_proxy"
+    export HTTPS_PROXY="$upstream_proxy"
     append_no_proxy
     log "Reverse proxy ready on ${STEAM302_LISTEN_IP}:443 (SNI fronting via upstream proxy $(redact_proxy_url "$upstream_proxy"))"
   else

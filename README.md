@@ -53,7 +53,7 @@ docker run -d --name gmod \
 | `STEAM302_IP_VERSIONS` | `ipv4` | IP versions resolved for Akamai edge pools (`ipv4`, `ipv6`, or `ipv4 ipv6`) |
 | `PUID` / `PGID` | `1000` / `1000` | UID/GID for the unprivileged `steam` runtime user |
 | `RUN_AS_ROOT` | `false` | Keep running command as `root` instead of dropping to `steam` |
-| `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` *(or lowercase)* | *(empty)* | Optional upstream forward proxy (`http://`, `https://`, `socks5://`, `socks5h://`) used **after** Caddy with Akamai SNI fronting for Steam API/community traffic. `steamcmd` itself runs without proxy env vars when Caddy is active, and SteamPipe/Workshop/CDN/CM hosts (`*.steamcontent.com`, `*.steamusercontent.com`, `*.steamstatic.com`, `steampipe.akamaized.net`, `*.steamserver.net`, CN CDNs) are added to `NO_PROXY`/`no_proxy` so bulk downloads stay direct while non-Steam traffic keeps using the proxy. |
+| `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` *(or lowercase)* | *(empty)* | Optional upstream forward proxy (`http://`, `https://`, `socks5://`, `socks5h://`) used **after** Caddy with Akamai SNI fronting for Steam API/community traffic, and exported only as `https_proxy`/`HTTPS_PROXY` for child processes so `srcds` Steam CM (`*.steamserver.net`) broadcasts the proxy's public IP while plain-HTTP SteamPipe/Workshop CDN downloads (and their 302 redirects) stay direct. `steamcmd` itself runs without proxy env vars when Caddy is active, and SteamPipe/Workshop/CDN hosts (`*.steamcontent.com`, `*.steamusercontent.com`, `*.steamstatic.com`, `steampipe.akamaized.net`, CN CDNs) are added to `NO_PROXY`/`no_proxy`. |
 
 ## Local Smoke Test & Troubleshooting
 
